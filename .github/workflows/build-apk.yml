@@ -1,4 +1,4 @@
-name: Build Arrow Escape APK
+name: Build Arrow Escape AAB & APK
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
+  build-android:
     runs-on: ubuntu-latest
 
     steps:
@@ -30,17 +30,19 @@ jobs:
           cp index.html www/
           [ -f manifest.json ] && cp manifest.json www/
           [ -f icon.svg ] && cp icon.svg www/
+          [ -f icon.png ] && cp icon.png www/
           [ -d css ] && cp -r css www/
           [ -d js ] && cp -r js www/
 
           cat << 'EOF' > package.json
           {
             "name": "arrow-escape",
-            "version": "1.0.0",
+            "version": "2.0.0",
             "private": true,
             "dependencies": {
               "@capacitor/core": "^8.0.0",
-              "@capacitor/android": "^8.0.0"
+              "@capacitor/android": "^8.0.0",
+              "@capacitor-community/admob": "latest"
             },
             "devDependencies": {
               "@capacitor/cli": "^8.0.0",
@@ -51,7 +53,7 @@ jobs:
 
           cat << 'EOF' > capacitor.config.json
           {
-            "appId": "com.arrowescape.game",
+            "appId": "com.brahamanand.arrowescape",
             "appName": "Arrow Escape",
             "webDir": "www",
             "android": {
@@ -60,44 +62,131 @@ jobs:
           }
           EOF
 
-      - name: 5. Install Capacitor & Create Android Project
+      - name: 5. Install Dependencies & Add Android Platform
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npx cap add android
 
-      - name: 6. Generate Android App Icon & Splash from icon.svg
+      - name: 6. Generate 100% Matched Launcher Icons & 512x512 Play Store Icon
         run: |
-          if [ -f icon.svg ]; then
-            sudo apt-get update
-            sudo apt-get install -y librsvg2-bin
-            mkdir -p assets
-            rsvg-convert -w 1024 -h 1024 icon.svg -o assets/logo.png
+          sudo apt-get update
+          sudo apt-get install -y imagemagick librsvg2-bin
+          mkdir -p assets
+
+          if [ -f icon.png ]; then
+            convert icon.png -resize 1024x1024^ -gravity center -extent 1024x1024 assets/logo.png
+            convert assets/logo.png -resize 512x512 playstore-icon-512.png
+          elif [ -f icon.svg ]; then
+            sed 's/rx="116"//g' icon.svg > assets/icon-square.svg
+            rsvg-convert -w 1024 -h 1024 assets/icon-square.svg -o assets/logo.png
+            rsvg-convert -w 512 -h 512 assets/icon-square.svg -o playstore-icon-512.png
+          fi
+
+          if [ -f assets/logo.png ]; then
             npx --no-install capacitor-assets generate --android \
-              --iconBackgroundColor '#0f172a' \
-              --iconBackgroundColorDark '#0f172a' \
+              --iconBackgroundColor '#09248a' \
+              --iconBackgroundColorDark '#09248a' \
               --splashBackgroundColor '#0f172a' \
               --splashBackgroundColorDark '#0f172a'
           fi
 
-      - name: 7. Lock Portrait Mode & Sync Android
+      - name: 7. Configure SDK 36+, Portrait, AdMob App ID & Keystore Signing
+        env:
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "screenOrientation" "$MANIFEST"; then
-            sed -i 's/android:name=".MainActivity"/android:name=".MainActivity"\n            android:screenOrientation="portrait"/' "$MANIFEST"
+          HAS_KEYSTORE="false"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-key.jks
+            HAS_KEYSTORE="true"
           fi
+          echo "HAS_KEYSTORE=$HAS_KEYSTORE" >> "$GITHUB_ENV"
+
+          node << 'EOF'
+          const fs = require('fs');
+
+          const runNum = parseInt(process.env.RUN_NUMBER || '1', 10);
+          const admobId = (process.env.ADMOB_APP_ID || '').trim() || 'ca-app-pub-3940256099942544~3347511713';
+          const hasKeystore = Boolean((process.env.KEYSTORE_BASE64 || '').trim());
+
+          // 1. Ensure Target SDK & Compile SDK 36+
+          const varsPath = 'android/variables.gradle';
+          if (fs.existsSync(varsPath)) {
+            let v = fs.readFileSync(varsPath, 'utf8');
+            v = v.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 36');
+            v = v.replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 36');
+            fs.writeFileSync(varsPath, v);
+          }
+
+          // 2. Portrait lock + AD_ID permission + AdMob APPLICATION_ID
+          const manPath = 'android/app/src/main/AndroidManifest.xml';
+          let m = fs.readFileSync(manPath, 'utf8');
+          if (!m.includes('screenOrientation')) {
+            m = m.replace(
+              'android:name=".MainActivity"',
+              'android:name=".MainActivity"\n            android:screenOrientation="portrait"'
+            );
+          }
+          if (!m.includes('com.google.android.gms.permission.AD_ID')) {
+            m = m.replace(
+              '<application',
+              '    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />\n\n    <application'
+            );
+          }
+          if (!m.includes('com.google.android.gms.ads.APPLICATION_ID')) {
+            m = m.replace(
+              '</application>',
+              `        <meta-data\n            android:name="com.google.android.gms.ads.APPLICATION_ID"\n            android:value="${admobId}" />\n    </application>`
+            );
+          }
+          fs.writeFileSync(manPath, m);
+
+          // 3. Auto versionCode / versionName + Release Signing Config
+          const gradlePath = 'android/app/build.gradle';
+          let g = fs.readFileSync(gradlePath, 'utf8');
+          g = g.replace(/versionCode\s+\d+/, `versionCode ${runNum}`);
+          g = g.replace(/versionName\s+"[^"]+"/, `versionName "2.0.${runNum}"`);
+
+          if (hasKeystore && !g.includes('signingConfigs')) {
+            const signingBlock = `    signingConfigs {\n        release {\n            storeFile file("release-key.jks")\n            storePassword System.getenv("KEYSTORE_PASSWORD")\n            keyAlias System.getenv("KEY_ALIAS")\n            keyPassword System.getenv("KEY_PASSWORD")\n        }\n    }\n    buildTypes {`;
+            g = g.replace('buildTypes {', signingBlock);
+            g = g.replace(
+              /release\s*\{/,
+              'release {\n            signingConfig signingConfigs.release'
+            );
+          }
+          fs.writeFileSync(gradlePath, g);
+          EOF
+
           npx cap sync android
 
-      - name: 8. Build Android APK
+      - name: 8. Build Signed AAB & Testing APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          mkdir -p release-outputs
+          [ -f playstore-icon-512.png ] && cp playstore-icon-512.png release-outputs/
+
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          cd ..
-          cp android/app/build/outputs/apk/debug/app-debug.apk ArrowEscape-v1.0.${{ github.run_number }}.apk
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            ./gradlew bundleRelease assembleRelease
+            cd ..
+            cp android/app/build/outputs/bundle/release/app-release.aab release-outputs/ArrowEscape-v2.0.${{ github.run_number }}.aab
+            cp android/app/build/outputs/apk/release/app-release.apk release-outputs/ArrowEscape-v2.0.${{ github.run_number }}-release.apk
+          else
+            echo "::warning::KEYSTORE_BASE64 secret not found. Building debug APK only."
+            ./gradlew assembleDebug
+            cd ..
+            cp android/app/build/outputs/apk/debug/app-debug.apk release-outputs/ArrowEscape-v2.0.${{ github.run_number }}-debug.apk
+          fi
 
-      - name: 9. Upload APK as Downloadable ZIP
+      - name: 9. Upload AAB, APK & 512px Play Store Icon
         uses: actions/upload-artifact@v4
         with:
-          name: ArrowEscape-APK
-          path: ArrowEscape-v1.0.${{ github.run_number }}.apk
+          name: ArrowEscape-Build-v2.0.${{ github.run_number }}
+          path: release-outputs/*
           retention-days: 30
