@@ -90,7 +90,7 @@ jobs:
               --splashBackgroundColorDark '#0f172a'
           fi
 
-      - name: 7. Configure SDK 36+, Portrait, AdMob App ID & Keystore Signing
+      - name: 7. Configure SDK 36+, Kotlin, Portrait, AdMob App ID & Keystore Signing
         env:
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -110,16 +110,54 @@ jobs:
           const admobId = (process.env.ADMOB_APP_ID || '').trim() || 'ca-app-pub-3940256099942544~3347511713';
           const hasKeystore = Boolean((process.env.KEYSTORE_BASE64 || '').trim());
 
-          // 1. Ensure Target SDK & Compile SDK 36+
+          // 1. Ensure Target SDK & Compile SDK 36+ and kotlin_version
           const varsPath = 'android/variables.gradle';
           if (fs.existsSync(varsPath)) {
             let v = fs.readFileSync(varsPath, 'utf8');
             v = v.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 36');
             v = v.replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 36');
+            if (!v.includes('kotlin_version')) {
+              v = v.replace(/ext\s*\{/, "ext {\n    kotlin_version = '2.1.20'");
+            }
             fs.writeFileSync(varsPath, v);
           }
 
-          // 2. Portrait lock + AD_ID permission + AdMob APPLICATION_ID
+          // 2. Enable Kotlin Gradle plugin in root android/build.gradle
+          const rootGradlePath = 'android/build.gradle';
+          if (fs.existsSync(rootGradlePath)) {
+            let rg = fs.readFileSync(rootGradlePath, 'utf8');
+            if (!rg.includes('kotlin-gradle-plugin')) {
+              rg = rg.replace(
+                /(classpath\s+['"]com\.android\.tools\.build:gradle:[^'"]+['"])/,
+                "$1\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.20'"
+              );
+              fs.writeFileSync(rootGradlePath, rg);
+            }
+          }
+
+          // 3. Ensure @capacitor-community/admob compiles its Kotlin (.kt) files
+          const admobGradlePath = 'node_modules/@capacitor-community/admob/android/build.gradle';
+          if (fs.existsSync(admobGradlePath)) {
+            let ag = fs.readFileSync(admobGradlePath, 'utf8');
+            if (!ag.includes('kotlin-android') && !ag.includes('org.jetbrains.kotlin.android')) {
+              if (/apply plugin:\s*['"]com\.android\.library['"]/.test(ag)) {
+                ag = ag.replace(/apply plugin:\s*['"]com\.android\.library['"]/, "$&\napply plugin: 'kotlin-android'");
+              } else if (/plugins\s*\{/.test(ag)) {
+                ag = ag.replace(/plugins\s*\{/, "plugins {\n    id 'org.jetbrains.kotlin.android'");
+              } else {
+                ag = "apply plugin: 'kotlin-android'\n" + ag;
+              }
+            }
+            if (!ag.includes('kotlin-stdlib')) {
+              ag += '\ndependencies {\n    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.1.20"\n}\n';
+            }
+            if (!ag.includes('KotlinCompile')) {
+              ag += '\ntasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {\n    kotlinOptions {\n        jvmTarget = (android.compileOptions.targetCompatibility ?: JavaVersion.VERSION_17).toString()\n    }\n}\n';
+            }
+            fs.writeFileSync(admobGradlePath, ag);
+          }
+
+          // 4. Portrait lock + AD_ID permission + AdMob APPLICATION_ID
           const manPath = 'android/app/src/main/AndroidManifest.xml';
           let m = fs.readFileSync(manPath, 'utf8');
           if (!m.includes('screenOrientation')) {
@@ -142,19 +180,17 @@ jobs:
           }
           fs.writeFileSync(manPath, m);
 
-          // 3. Version 1.0 + Auto versionCode + Fixed Release Signing Config Order
+          // 5. Version 1.0 + Auto versionCode + Release Signing Config
           const gradlePath = 'android/app/build.gradle';
           let g = fs.readFileSync(gradlePath, 'utf8');
           g = g.replace(/versionCode\s+\d+/, `versionCode ${runNum}`);
           g = g.replace(/versionName\s+"[^"]+"/, 'versionName "1.0"');
 
           if (hasKeystore && !g.includes('signingConfigs')) {
-            // Pehle buildTypes.release me signingConfig lagao
             g = g.replace(
               /release\s*\{/,
               'release {\n            signingConfig signingConfigs.release'
             );
-            // Phir buildTypes ke upar signingConfigs block add karo
             const signingBlock = `    signingConfigs {\n        release {\n            storeFile file("release-key.jks")\n            storePassword System.getenv("KEYSTORE_PASSWORD")\n            keyAlias System.getenv("KEY_ALIAS")\n            keyPassword System.getenv("KEY_PASSWORD")\n        }\n    }\n    buildTypes {`;
             g = g.replace('buildTypes {', signingBlock);
           }
