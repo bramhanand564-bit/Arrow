@@ -48,9 +48,10 @@ AE.I18N = {
     `,
     privacyHtml: `
       <b>Privacy Policy (Google Play Compliant)</b><br>
-      • <b>Data Collection:</b> Arrow Escape works offline and does <b>not</b> collect, sell, or share personal information, phone IMEI, contacts, or location.<br>
-      • <b>Local Storage:</b> Your level progress, IQ score, coins, and themes are stored strictly on your own device.<br>
-      • <b>Data Deletion:</b> You can erase all saved progress anytime via <i>Settings → Reset Game Progress</i>.<br>
+      • <b>Local Game Data:</b> Your level progress, IQ score, coins, and themes are stored locally on your device. We do not directly collect personal details such as your name, contacts, photos, or phone number.<br>
+      • <b>Third-Party Advertising (Google AdMob):</b> Arrow Escape uses the <b>Google AdMob SDK</b> to show banner, interstitial, and optional rewarded video ads. Google AdMob and its partners may collect and process device identifiers (such as the Android Advertising ID), approximate location, app interaction, and diagnostic data to serve ads, measure performance, and prevent fraud under Google's Privacy Policy.<br>
+      • <b>Ad Controls:</b> You can reset or delete your Android Advertising ID anytime from your phone's <i>Settings → Google → Ads</i>.<br>
+      • <b>Data Deletion:</b> You can erase all locally saved game progress anytime via <i>Settings → Reset Game Progress</i>.<br>
       • <b>Terms of Use:</b> Virtual coins and boosters have no real-world monetary value.<br>
       • <b>Contact Support:</b> support@arrowescape.app
     `
@@ -102,9 +103,11 @@ AE.I18N = {
     `,
     privacyHtml: `
       <b>प्राइवेसी पॉलिसी (Google Play मानकों के अनुसार)</b><br>
-      • <b>डेटा सुरक्षा:</b> यह गेम पूरी तरह ऑफलाइन चलता है और आपका कोई भी पर्सनल डेटा, फोन IMEI, कॉन्टैक्ट या लोकेशन कलेक्ट या शेयर नहीं करता।<br>
-      • <b>लोकल सेव:</b> आपका लेवल, कॉइन्स, IQ स्कोर और थीम्स सिर्फ आपके अपने फोन में सुरक्षित रहते हैं।<br>
-      • <b>डेटा डिलीट:</b> आप कभी भी <i>सेटिंग्स → गेम डेटा रीसेट करें</i> से अपना डेटा मिटा सकते हैं।<br>
+      • <b>लोकल गेम डेटा:</b> आपका लेवल, कॉइन्स, IQ स्कोर और थीम्स सिर्फ आपके फोन में सेव रहते हैं। हम आपका नाम, कॉन्टैक्ट्स, फोटो या फोन नंबर कलेक्ट नहीं करते।<br>
+      • <b>थर्ड-पार्टी विज्ञापन (Google AdMob):</b> इस ऐप में बैनर, इंटरस्टीशियल और रिवॉर्डेड विज्ञापन दिखाने के लिए <b>Google AdMob SDK</b> का उपयोग होता है। विज्ञापन दिखाने और फ्रॉड रोकने के लिए Google AdMob डिवाइस आइडेंटिफायर (जैसे Android Advertising ID), अनुमानित लोकेशन, ऐप इंटरैक्शन और डायग्नोस्टिक डेटा प्रोसेस कर सकता है।<br>
+      • <b>विज्ञापन नियंत्रण:</b> आप अपने फोन की <i>Settings → Google → Ads</i> में जाकर कभी भी Advertising ID रीसेट या डिलीट कर सकते हैं।<br>
+      • <b>डेटा डिलीट:</b> आप कभी भी <i>सेटिंग्स → गेम डेटा रीसेट करें</i> से अपना लोकल गेम डेटा मिटा सकते हैं।<br>
+      • <b>नियम:</b> वर्चुअल कॉइन्स और बूस्टर्स का कोई वास्तविक मौद्रिक मूल्य नहीं है।<br>
       • <b>संपर्क:</b> support@arrowescape.app
     `
   }
