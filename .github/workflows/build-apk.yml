@@ -37,7 +37,7 @@ jobs:
           cat << 'EOF' > package.json
           {
             "name": "arrow-escape",
-            "version": "2.0.0",
+            "version": "1.0.0",
             "private": true,
             "dependencies": {
               "@capacitor/core": "^8.0.0",
@@ -98,7 +98,7 @@ jobs:
         run: |
           HAS_KEYSTORE="false"
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-key.jks
+            echo "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > android/app/release-key.jks
             HAS_KEYSTORE="true"
           fi
           echo "HAS_KEYSTORE=$HAS_KEYSTORE" >> "$GITHUB_ENV"
@@ -142,19 +142,21 @@ jobs:
           }
           fs.writeFileSync(manPath, m);
 
-          // 3. Auto versionCode / versionName + Release Signing Config
+          // 3. Version 1.0 + Auto versionCode + Fixed Release Signing Config Order
           const gradlePath = 'android/app/build.gradle';
           let g = fs.readFileSync(gradlePath, 'utf8');
           g = g.replace(/versionCode\s+\d+/, `versionCode ${runNum}`);
-          g = g.replace(/versionName\s+"[^"]+"/, `versionName "2.0.${runNum}"`);
+          g = g.replace(/versionName\s+"[^"]+"/, 'versionName "1.0"');
 
           if (hasKeystore && !g.includes('signingConfigs')) {
-            const signingBlock = `    signingConfigs {\n        release {\n            storeFile file("release-key.jks")\n            storePassword System.getenv("KEYSTORE_PASSWORD")\n            keyAlias System.getenv("KEY_ALIAS")\n            keyPassword System.getenv("KEY_PASSWORD")\n        }\n    }\n    buildTypes {`;
-            g = g.replace('buildTypes {', signingBlock);
+            // Pehle buildTypes.release me signingConfig lagao
             g = g.replace(
               /release\s*\{/,
               'release {\n            signingConfig signingConfigs.release'
             );
+            // Phir buildTypes ke upar signingConfigs block add karo
+            const signingBlock = `    signingConfigs {\n        release {\n            storeFile file("release-key.jks")\n            storePassword System.getenv("KEYSTORE_PASSWORD")\n            keyAlias System.getenv("KEY_ALIAS")\n            keyPassword System.getenv("KEY_PASSWORD")\n        }\n    }\n    buildTypes {`;
+            g = g.replace('buildTypes {', signingBlock);
           }
           fs.writeFileSync(gradlePath, g);
           EOF
@@ -175,18 +177,18 @@ jobs:
           if [ "$HAS_KEYSTORE" = "true" ]; then
             ./gradlew bundleRelease assembleRelease
             cd ..
-            cp android/app/build/outputs/bundle/release/app-release.aab release-outputs/ArrowEscape-v2.0.${{ github.run_number }}.aab
-            cp android/app/build/outputs/apk/release/app-release.apk release-outputs/ArrowEscape-v2.0.${{ github.run_number }}-release.apk
+            cp android/app/build/outputs/bundle/release/app-release.aab release-outputs/ArrowEscape-v1.0-b${{ github.run_number }}.aab
+            cp android/app/build/outputs/apk/release/app-release.apk release-outputs/ArrowEscape-v1.0-b${{ github.run_number }}-release.apk
           else
             echo "::warning::KEYSTORE_BASE64 secret not found. Building debug APK only."
             ./gradlew assembleDebug
             cd ..
-            cp android/app/build/outputs/apk/debug/app-debug.apk release-outputs/ArrowEscape-v2.0.${{ github.run_number }}-debug.apk
+            cp android/app/build/outputs/apk/debug/app-debug.apk release-outputs/ArrowEscape-v1.0-b${{ github.run_number }}-debug.apk
           fi
 
       - name: 9. Upload AAB, APK & 512px Play Store Icon
         uses: actions/upload-artifact@v4
         with:
-          name: ArrowEscape-Build-v2.0.${{ github.run_number }}
+          name: ArrowEscape-Build-v1.0-b${{ github.run_number }}
           path: release-outputs/*
           retention-days: 30
