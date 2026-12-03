@@ -73,6 +73,8 @@ window.AE = window.AE || {};
     hearts: 3,
     mistakes: 0,
     hintsUsed: 0,
+    boostersUsed: 0,
+    revivedThisRun: false,
     combo: 0,
     lastClearTime: 0,
     startTime: 0,
@@ -88,9 +90,9 @@ window.AE = window.AE || {};
     lastPinchDist: 0,
     lastPinchMid: null,
 
-    // Version 2.0 Cinematic Systems
+    // Cinematic Systems (with 50 3D Finishers)
     intro: { active: false, t: 0, dur: 0.85, flyers: [] },
-    bullet: { active: false, arrow: null, t: 0, rings: [], ringCd: 0 },
+    bullet: { active: false, arrow: null, fin: null, t: 0, dur: 1.72, slowEnd: 1.02, tilt: 0, rings: [], ringCd: 0 },
     celebrate: { active: false, flyers: [] },
 
     shakeTime: 0,
@@ -112,6 +114,8 @@ window.AE = window.AE || {};
       this.applyLanguage();
       this.refreshHomeUI();
       this.resizeCanvas();
+      if (AE.Ads && AE.Ads.init) AE.Ads.init();
+      if (AE.Ads && AE.Ads.onScreen) AE.Ads.onScreen('screenHome');
       this.lastFrame = performance.now();
       requestAnimationFrame(t => this.loop(t));
     },
@@ -144,10 +148,14 @@ window.AE = window.AE || {};
           if (this.lvl) this.fitCamera();
         });
       }
+      if (AE.Ads && AE.Ads.onScreen) AE.Ads.onScreen(targetId);
     },
 
     clearCinemaUI() {
       this.bullet.active = false;
+      this.bullet.fin = null;
+      this.bullet.tilt = 0;
+      this.bullet.rings = [];
       this.celebrate.active = false;
       document.getElementById('cinemaTop').classList.remove('active');
       document.getElementById('cinemaBot').classList.remove('active');
@@ -227,6 +235,7 @@ window.AE = window.AE || {};
       const lvl = Math.max(1, Math.min(this.profile.highestLevel, Math.floor(levelNum)));
       this.profile.currentLevel = lvl;
 
+      // Locked-Retry Rule: once a level is built with v:3, its seed & skillSnap NEVER change on Retry
       const existing = this.profile.levelHistory[lvl];
       if (!existing || (existing.v !== 3 && (!existing.stars || lvl === this.profile.highestLevel))) {
         const seed = ((lvl * 2654435761) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
@@ -235,8 +244,11 @@ window.AE = window.AE || {};
           seed,
           skillSnap: this.profile.skillInternal,
           stars: existing ? (existing.stars || 0) : 0,
-          bestSec: existing ? (existing.bestSec || 0) : 0
+          bestSec: existing ? (existing.bestSec || 0) : 0,
+          retries: 0
         };
+      } else if (typeof existing.retries !== 'number') {
+        existing.retries = 0;
       }
       AE.Vault.save(this.profile);
 
@@ -247,6 +259,8 @@ window.AE = window.AE || {};
       this.hearts = 3;
       this.mistakes = 0;
       this.hintsUsed = 0;
+      this.boostersUsed = 0;
+      this.revivedThisRun = false;
       this.combo = 0;
       this.lastClearTime = 0;
       this.startTime = performance.now();
@@ -271,6 +285,23 @@ window.AE = window.AE || {};
       this.fitCamera();
       this.updateGameHUD();
       this.launchLevelIntro(lvl);
+    },
+
+    // Step 3 Hook: Revive current board after a verified Rewarded Video Ad
+    reviveFromAd() {
+      if (!this.lvl || !this.ended || this.revivedThisRun) return;
+      this.revivedThisRun = true;
+      this.ended = false;
+      this.hearts = 1;
+      for (const a of this.lvl.arrows) {
+        if (a.state === 'idle' && AE.Powers.isBomb(a) && a.bombMoves <= 1) a.bombMoves += 3;
+      }
+      const h1 = document.getElementById('h1');
+      if (h1) h1.classList.remove('lost', 'breaking');
+      document.getElementById('resultModal').classList.remove('open');
+      AE.AudioFX.win();
+      this.updateGameHUD();
+      this.showToast('❤️ +1 Heart Revived!', 'info', 2000);
     },
 
     launchLevelIntro(lvl) {
@@ -463,7 +494,6 @@ window.AE = window.AE || {};
 
       const res = this.checkEscape(best);
       if (res.canExit) {
-        // Tactile tap ripple right where the finger touched
         this.impactRings.push({ x: wx, y: wy, r: 0.08, maxR: 0.92, life: 0.32, max: 0.32, col: '#38bdf8' });
         this.releaseArrow(best, res);
       } else {
@@ -475,7 +505,6 @@ window.AE = window.AE || {};
       arrow.state = 'exiting';
       arrow.exitMode = res.mode;
       arrow.bhDist = res.dist;
-      // Smooth train-track slither launch speed (accelerates gracefully in updateGame)
       arrow.speed = arrow.type !== 'normal' ? 10.5 : 11.5;
       arrow.hintGlow = 0;
 
@@ -497,12 +526,17 @@ window.AE = window.AE || {};
       }
     },
 
-    // FILMY 3D SLOW-MOTION BULLET-TIME CAMERA ON THE FINAL ARROW
+    // 50 UNIQUE 3D SLOW-MOTION FINISHERS ON THE FINAL ARROW
     triggerFinalBulletCam(arrow) {
+      if (AE.Finishers && AE.Finishers.start) {
+        AE.Finishers.start(this, arrow);
+        return;
+      }
+      // Fallback if finishers.js is not loaded yet
       this.ended = true;
       arrow.isBulletFinal = true;
       arrow.speed = 6.2;
-      this.bullet = { active: true, arrow, t: 0, rings: [], ringCd: 0 };
+      this.bullet = { active: true, arrow, fin: null, t: 0, dur: 1.72, slowEnd: 1.02, tilt: 0, rings: [], ringCd: 0 };
       AE.AudioFX.bulletSlowMo();
       document.getElementById('cinemaTop').classList.add('active');
       document.getElementById('cinemaBot').classList.add('active');
@@ -513,6 +547,8 @@ window.AE = window.AE || {};
 
     finishBulletToVictory() {
       this.bullet.active = false;
+      this.bullet.tilt = 0;
+      this.bullet.rings = [];
       document.getElementById('cinemaTop').classList.remove('active');
       document.getElementById('cinemaBot').classList.remove('active');
       document.getElementById('gameHud').classList.remove('cinema-hide');
@@ -525,7 +561,10 @@ window.AE = window.AE || {};
       AE.AudioFX.win();
       this.flashBanner(this.mistakes === 0 ? AE.tr('awesome') : AE.tr('victory'), 960);
       const flyers = [];
-      const cols = ['#fde047', '#38bdf8', '#22c55e', '#f472b6', '#a855f7', '#fb923c'];
+      const fin = this.bullet.fin;
+      const cols = fin
+        ? [fin.body, fin.head, fin.p1, fin.p2, '#fde047', '#38bdf8']
+        : ['#fde047', '#38bdf8', '#22c55e', '#f472b6', '#a855f7', '#fb923c'];
       for (let i = 0; i < 20; i++) {
         const ang = (i / 20) * Math.PI * 2;
         flyers.push({
@@ -541,9 +580,10 @@ window.AE = window.AE || {};
       }
       this.celebrate = { active: true, flyers };
       const cx = this.lvl.W / 2, cy = this.lvl.H / 2;
-      cols.forEach(c => this.spawnParticles(cx, cy, c, 14));
+      cols.forEach(c => this.spawnParticles(cx, cy, c, 12));
       setTimeout(() => {
         this.celebrate.active = false;
+        this.bullet.fin = null;
         this.endLevel(true);
       }, 920);
     },
@@ -672,12 +712,14 @@ window.AE = window.AE || {};
     endLevel(won, failMsg = '') {
       const p = this.profile;
       const sec = Math.max(1, (performance.now() - this.startTime) / 1000);
+      const hist = p.levelHistory[this.lvl.level];
       let reward = 0, unlockedThemeName = '', earnedStars = 0;
 
       if (won) {
         earnedStars = this.mistakes === 0 ? 3 : (this.mistakes === 1 ? 2 : 1);
-        const hist = p.levelHistory[this.lvl.level];
         const isFirstWin = !hist || hist.stars === 0;
+        const retryCount = hist ? (hist.retries || 0) : 0;
+
         if (hist) {
           hist.stars = Math.max(hist.stars || 0, earnedStars);
           hist.bestSec = hist.bestSec ? Math.min(hist.bestSec, Math.round(sec)) : Math.round(sec);
@@ -685,12 +727,39 @@ window.AE = window.AE || {};
         reward = isFirstWin ? ((this.lvl.isBoss ? 65 : 25) + earnedStars * 5) : 10;
         p.coins += reward;
 
+        // Forward-Adaptive Mind-Engine: tunes ONLY future newly-generated levels (never alters current retry)
         const spa = sec / Math.max(1, this.lvl.initialCount);
-        let perf = Math.max(10, Math.min(100, 100 - ((spa - 0.85) / 2.8) * 70 - this.mistakes * 15 - this.hintsUsed * 10 + (this.mistakes === 0 ? 10 : 0)));
-        p.recentPerf.push(Math.round(perf));
+        let perf = 100
+          - Math.max(0, (spa - 0.85) / 2.6) * 58
+          - this.mistakes * 14
+          - this.hintsUsed * 9
+          - this.boostersUsed * 7
+          - retryCount * 11
+          - (this.revivedThisRun ? 10 : 0);
+        if (this.mistakes === 0 && retryCount === 0 && this.boostersUsed === 0) {
+          perf += spa < 1.25 ? 14 : 8;
+        }
+        perf = Math.max(12, Math.min(100, Math.round(perf)));
+
+        p.recentPerf.push(perf);
         if (p.recentPerf.length > 6) p.recentPerf.shift();
         const avg = p.recentPerf.reduce((a, b) => a + b, 0) / p.recentPerf.length;
-        p.skillInternal = Math.max(12, Math.min(100, Math.round(p.skillInternal * 0.65 + avg * 0.35)));
+
+        // Fast & clean wins push next level harder; hard-fought wins give subtle 10-15% relief
+        let skillDelta = 0;
+        if (this.mistakes === 0 && retryCount === 0 && this.boostersUsed === 0 && spa < 1.35) {
+          skillDelta = 8;
+        } else if (retryCount >= 2 || this.revivedThisRun) {
+          skillDelta = -4;
+        } else if (retryCount === 1 || this.boostersUsed >= 2) {
+          skillDelta = -2;
+        } else {
+          skillDelta = 2;
+        }
+
+        const blended = Math.round(p.skillInternal * 0.62 + avg * 0.38) + skillDelta;
+        p.skillInternal = Math.max(14, Math.min(100, blended));
+
         p.levelsCompletedCount++;
         const targetIq = Math.round(96 + (p.skillInternal * 0.56) + Math.min(16, Math.log2(p.highestLevel + 1) * 2.2));
         p.iqScore = Math.max(92, Math.min(175, Math.round(p.iqScore * 0.6 + targetIq * 0.4)));
@@ -707,7 +776,9 @@ window.AE = window.AE || {};
           p.hammers++;
         }
       } else {
-        p.skillInternal = Math.max(12, p.skillInternal - 5);
+        // Locked-Retry: keep seed/skillSnap intact, only track retries & gently soften future new level
+        if (hist) hist.retries = (hist.retries || 0) + 1;
+        p.skillInternal = Math.max(14, p.skillInternal - 3);
         p.iqScore = Math.max(90, p.iqScore - 1);
       }
 
@@ -778,7 +849,11 @@ window.AE = window.AE || {};
         btn1.onclick = () => this.startLevel(this.lvl.level);
         btn2.style.display = 'none';
       }
+
       document.getElementById('resultModal').classList.add('open');
+
+      // Step 3 Hook: Interstitial ad trigger (Level Complete or every 2 matches + 60s cooldown)
+      if (AE.Ads && AE.Ads.onMatchEnd) AE.Ads.onMatchEnd(won, this.lvl.level);
     },
 
     useHint() {
@@ -807,6 +882,7 @@ window.AE = window.AE || {};
       const pick = playable[0];
       pick.hintGlow = 5.5;
       this.hintsUsed++;
+      this.boostersUsed++;
       AE.AudioFX.coin();
       const mp = pick.pts[Math.floor(pick.pts.length / 2)];
       this.cam.x = this.cam.x * 0.3 + mp.x * 0.7;
@@ -836,6 +912,7 @@ window.AE = window.AE || {};
     applyHammer(arrow) {
       if (this.profile.hammers > 0) this.profile.hammers--;
       else this.profile.coins -= 45;
+      this.boostersUsed++;
       this.hammerMode = false;
       canvas.classList.remove('hammer-mode');
       document.getElementById('btnHammer').classList.remove('hammer-active');
@@ -860,6 +937,7 @@ window.AE = window.AE || {};
       } else {
         this.profile.freezes--;
       }
+      this.boostersUsed++;
       AE.AudioFX.coin();
       bombs.forEach(b => { b.bombMoves += 3; this.spawnPopup(b.pts[0], '+3 ⏳', '#38bdf8'); });
       ice.forEach(f => { f.iceCount = Math.max(0, f.iceCount - 2); this.spawnPopup(f.pts[0], '❄️', '#38bdf8'); });
@@ -877,6 +955,7 @@ window.AE = window.AE || {};
       } else {
         this.profile.novas--;
       }
+      this.boostersUsed++;
       AE.AudioFX.laser();
       this.shake(0.32, 10);
       cands.sort((a, b) => (AE.Powers.isBomb(b) ? 1 : 0) - (AE.Powers.isBomb(a) ? 1 : 0));
@@ -1007,32 +1086,14 @@ window.AE = window.AE || {};
 
       let timeScale = 1;
       if (this.bullet.active && this.bullet.arrow) {
-        this.bullet.t += dt;
-        timeScale = this.bullet.t < 1.05 ? 0.24 : 1.55;
-        const a = this.bullet.arrow;
-        const L = a.pts.length - 1;
-        const tip = this.samplePath(a, a.slide + L);
-        const prev = this.samplePath(a, Math.max(0, a.slide + L - 0.15));
-        const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x);
-        const targetZoom = Math.min(this.cam.maxScale, this.cam.baseScale * 1.88);
-        this.cam.scale += (targetZoom - this.cam.scale) * Math.min(1, dt * 4.5);
-        this.cam.x += (tip.x - this.cam.x) * Math.min(1, dt * 6.5);
-        this.cam.y += (tip.y - this.cam.y) * Math.min(1, dt * 6.5);
-
-        this.bullet.ringCd -= dt;
-        if (this.bullet.ringCd <= 0) {
-          this.bullet.ringCd = 0.085;
-          this.bullet.rings.push({ x: tip.x, y: tip.y, ang, r: 0.14, life: 0.52, max: 0.52 });
-          this.spawnParticles(tip.x, tip.y, '#fde047', 3);
-        }
-        for (let i = this.bullet.rings.length - 1; i >= 0; i--) {
-          const r = this.bullet.rings[i];
-          r.r += 1.65 * dt;
-          r.life -= dt;
-          if (r.life <= 0) this.bullet.rings.splice(i, 1);
-        }
-        if (a.state === 'dead' || this.bullet.t > 1.75) {
-          this.finishBulletToVictory();
+        if (AE.Finishers && AE.Finishers.update) {
+          timeScale = AE.Finishers.update(this, dt);
+        } else {
+          this.bullet.t += dt;
+          timeScale = this.bullet.t < 1.05 ? 0.24 : 1.55;
+          if (this.bullet.arrow.state === 'dead' || this.bullet.t > 1.75) {
+            this.finishBulletToVictory();
+          }
         }
       }
 
@@ -1117,26 +1178,8 @@ window.AE = window.AE || {};
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-      if (this.bullet.active) {
-        const vg = ctx.createRadialGradient(this.viewW / 2, this.viewH / 2, this.viewW * 0.18, this.viewW / 2, this.viewH / 2, this.viewW * 0.85);
-        vg.addColorStop(0, 'rgba(0,0,0,0)');
-        vg.addColorStop(1, 'rgba(2, 6, 23, 0.72)');
-        ctx.fillStyle = vg;
-        ctx.fillRect(0, 0, this.viewW, this.viewH);
-
-        ctx.save();
-        ctx.translate(this.viewW / 2, this.viewH / 2);
-        ctx.strokeStyle = 'rgba(254, 240, 138, 0.16)';
-        ctx.lineWidth = 2;
-        for (let i = 0; i < 16; i++) {
-          const a = (i / 16) * Math.PI * 2 + this.clock * 0.6;
-          const r1 = 130 + ((i * 37 + this.clock * 400) % 90);
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
-          ctx.lineTo(Math.cos(a) * (r1 + 140), Math.sin(a) * (r1 + 140));
-          ctx.stroke();
-        }
-        ctx.restore();
+      if (this.bullet.active && AE.Finishers && AE.Finishers.drawBackdrop) {
+        AE.Finishers.drawBackdrop(ctx, this);
       }
 
       ctx.save();
@@ -1148,6 +1191,7 @@ window.AE = window.AE || {};
       }
 
       ctx.translate(this.viewW / 2, this.viewH / 2);
+      if (this.bullet.active && this.bullet.tilt) ctx.rotate(this.bullet.tilt);
       ctx.scale(this.cam.scale, this.cam.scale);
       ctx.translate(-this.cam.x, -this.cam.y);
 
@@ -1184,19 +1228,8 @@ window.AE = window.AE || {};
 
       for (const bh of blackHoles) this.drawBlackHole(bh.x + 0.5, bh.y + 0.5);
 
-      if (this.bullet.active) {
-        for (const r of this.bullet.rings) {
-          ctx.save();
-          ctx.translate(r.x, r.y);
-          ctx.rotate(r.ang);
-          ctx.globalAlpha = Math.max(0, r.life / r.max) * 0.85;
-          ctx.strokeStyle = '#fef08a';
-          ctx.lineWidth = 0.06;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, r.r * 0.34, r.r, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
+      if (this.bullet.active && AE.Finishers && AE.Finishers.drawWorldFX) {
+        AE.Finishers.drawWorldFX(ctx, this);
       }
 
       for (const a of arrows) if (a.state === 'idle' || a.state === 'bumping') this.drawArrow(a, th);
@@ -1304,10 +1337,15 @@ window.AE = window.AE || {};
       const ang = Math.atan2(last.y - prev.y, last.x - prev.x);
       const st = AE.Powers.getStyle(a, th);
 
-      // Bold, crisp reference-style line width + smooth rounded corners
       const lw = th.style === 'ink' ? 0.18 : 0.205;
       const cornerR = 0.22;
       const headTrim = 0.12 * headScale;
+
+      // Delegate final arrow rendering to the active 3D Finisher (1 of 50)
+      if (a.isBulletFinal && AE.Finishers && AE.Finishers.draw3DArrow) {
+        AE.Finishers.draw3DArrow(ctx, this, a, points, headScale, ang, lw, cornerR, headTrim);
+        return;
+      }
 
       const isNormalExit = a.state === 'exiting' && a.type === 'normal' && !a.isBulletFinal;
       const isHinted = a.hintGlow > 0;
@@ -1358,7 +1396,6 @@ window.AE = window.AE || {};
         }
       }
 
-      // Crisp electric sky-blue pulsing halo on Hint
       if (isHinted) {
         ctx.save();
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.46)';
@@ -1367,7 +1404,6 @@ window.AE = window.AE || {};
         ctx.restore();
       }
 
-      // Soft neon halo on active exit, bump flash, or themed glow
       if (isNormalExit || isBumpFlash || st.glow || th.style === 'neon' || th.style === 'fire' || a.isBulletFinal) {
         ctx.save();
         ctx.strokeStyle = a.isBulletFinal
@@ -1382,12 +1418,10 @@ window.AE = window.AE || {};
         ctx.restore();
       }
 
-      // Main bold smooth body
       ctx.strokeStyle = mainCol;
       ctx.lineWidth = a.isBulletFinal ? lw * 1.2 : lw;
       this.strokePoly(points, headTrim, cornerR);
 
-      // Subtle glossy highlight ribbon
       if (th.style !== 'ink' || a.type !== 'normal' || isNormalExit || isHinted || a.isBulletFinal) {
         ctx.save();
         ctx.strokeStyle = a.isBulletFinal
@@ -1400,7 +1434,6 @@ window.AE = window.AE || {};
         ctx.restore();
       }
 
-      // Clean solid triangular arrowhead (reference style)
       if (headScale > 0.08) {
         ctx.save();
         ctx.translate(last.x, last.y);
